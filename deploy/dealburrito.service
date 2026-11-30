@@ -1,0 +1,16 @@
+[Unit]
+Description=DealBurrito Go Web Server
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/opt/dealburrito
+Environment=PORT=8080
+Environment=DB_PATH=/var/lib/dealburrito/dealburrito.db
+ExecStart=/opt/dealburrito/dealburrito
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

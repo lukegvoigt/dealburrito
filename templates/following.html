@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Feed — DealBurrito</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png">
+<meta name="theme-color" content="#151C3B">
+<style>
+  :root{
+    --ink:#151c3b; --ink2:#4a4f66; --ink3:#6b7086;
+    --line:#e8e2d7; --bg:#fbf8f2; --card:#fff;
+    --accent:#f04a23; --amber:#fbb03b;
+    --green:#15803d; --green-soft:#dcfce7;
+    --btn:#151c3b; --btn-hover:#232c52;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+  a{color:inherit}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 18px;width:100%}
+
+  .nav{position:relative;z-index:50;background:#101632;border-bottom:1px solid rgba(255,255,255,.08)}
+  .nav-in{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:10px;padding-bottom:10px}
+  .logo img{display:block;height:40px;width:auto}
+  .nav-links{display:flex;align-items:center;gap:8px}
+  .nav-btn{
+    display:inline-flex;align-items:center;gap:6px;
+    background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.14);color:#fff;
+    font-size:13px;font-weight:600;padding:8px 13px;border-radius:999px;cursor:pointer;
+    text-decoration:none;white-space:nowrap;font-family:inherit;
+  }
+  .nav-btn:hover{background:rgba(255,255,255,.18)}
+  .nav-btn.hot{background:var(--accent);border-color:var(--accent)}
+  .nav-user{color:#e4e7f2;font-size:13px;font-weight:600;padding:0 6px}
+
+  .burger{
+    display:none;align-items:center;justify-content:center;width:42px;height:42px;
+    border-radius:10px;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);
+    color:#fff;cursor:pointer;padding:0;
+  }
+  .mob-backdrop{position:fixed;inset:0;background:rgba(16,22,50,.55);z-index:60;opacity:0;pointer-events:none;transition:opacity .2s}
+  .mob-backdrop.open{opacity:1;pointer-events:auto}
+  .mob-drawer{
+    position:fixed;top:0;right:0;bottom:0;width:min(320px,88vw);background:#151c3b;color:#fff;
+    z-index:70;transform:translateX(100%);transition:transform .24s ease;display:flex;flex-direction:column;
+  }
+  .mob-drawer.open{transform:translateX(0)}
+  .mob-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.1)}
+  .mob-head img{height:30px}
+  .mob-close{width:38px;height:38px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;font-size:20px;cursor:pointer}
+  .mob-body{padding:18px;display:flex;flex-direction:column;gap:10px}
+  .mob-link{
+    display:flex;align-items:center;justify-content:space-between;padding:11px 13px;border-radius:10px;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#fff;text-decoration:none;
+    font-weight:600;font-size:14.5px;cursor:pointer;font-family:inherit;
+  }
+
+  .head{background:linear-gradient(160deg,#151c3b 0%,#232c52 100%);color:#fff;padding:30px 0}
+  .head h1{margin:0 0 6px;font-size:clamp(24px,3.6vw,34px)}
+  .head p{margin:0;color:#cdd3e8;font-size:15.5px}
+
+  .prefs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;padding:22px 0 8px}
+  .pref-box{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .pref-box h2{margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink3)}
+  .pills{display:flex;flex-wrap:wrap;gap:8px}
+  .pill{
+    display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;
+    background:var(--green-soft);border:1px solid #86efac;color:var(--green);font-size:13px;font-weight:600;
+    cursor:pointer;font-family:inherit;
+  }
+  .pill:hover{background:#fee2e2;border-color:#fca5a5;color:#b91c1c}
+  .empty-note{font-size:13.5px;color:var(--ink3);margin:0}
+
+  .sec-title{margin:22px 0 10px;font-size:18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:16px;padding:4px 0 44px}
+  .card{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .thumb{position:relative;aspect-ratio:1/1;background:#fff;border-bottom:1px solid #f1f2f4;overflow:hidden}
+  .thumb img{position:absolute;inset:14px;width:calc(100% - 28px);height:calc(100% - 28px);object-fit:contain;mix-blend-mode:multiply}
+  .badge{position:absolute;top:10px;left:10px;background:var(--accent);color:#fff;font-size:12.5px;font-weight:800;padding:4px 9px;border-radius:7px}
+  .body{padding:13px 14px 15px;display:flex;flex-direction:column;flex:1;gap:6px}
+  .brand{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
+  .name{font-size:14.5px;font-weight:650;line-height:1.35;margin:0}
+  .note{font-size:13px;color:var(--ink2);margin:0}
+  .cta{margin-top:auto;padding-top:10px}
+  .cta a{display:flex;align-items:center;justify-content:center;width:100%;background:var(--btn);color:#fff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 12px;border-radius:9px}
+  .cta a:hover{background:var(--btn-hover)}
+
+  .empty-feed{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:36px 20px;text-align:center;margin:14px 0 44px}
+  .empty-feed a{display:inline-block;margin-top:12px;background:var(--accent);color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px}
+
+  @media (max-width:900px){.nav-links{display:none}.burger{display:inline-flex}}
+  @media (max-width:560px){.grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}}
+</style>
+</head>
+<body>
+<nav class="nav">
+  <div class="wrap nav-in">
+    <a class="logo" href="/"><img src="/assets/dealburrito-horizontal-tagline-darkbg.svg" alt="DealBurrito"></a>
+    <div class="nav-links">
+      <a class="nav-btn" href="/">All {{.Catalog.TotalDeals}} deals</a>
+      <span class="nav-user">@{{.User.Username}}</span>
+      <form method="post" action="/logout" style="margin:0"><button class="nav-btn" type="submit">Sign out</button></form>
+    </div>
+    <button class="burger" id="burgerBtn" type="button" aria-label="Open menu">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+  </div>
+</nav>
+
+<div class="mob-backdrop" id="mobBackdrop"></div>
+<aside class="mob-drawer" id="mobDrawer">
+  <div class="mob-head">
+    <img src="/assets/dealburrito-horizontal-tagline-darkbg.svg" alt="DealBurrito">
+    <button class="mob-close" id="mobClose" type="button">&times;</button>
+  </div>
+  <div class="mob-body">
+    <div style="color:#cdd3e8;font-size:14px">Signed in as <strong>@{{.User.Username}}</strong></div>
+    <a class="mob-link" href="/">Browse all {{.Catalog.TotalDeals}} deals <span>&rarr;</span></a>
+    <form method="post" action="/logout" style="margin:0"><button class="mob-link" type="submit" style="width:100%">Sign out</button></form>
+  </div>
+</aside>
+
+<header class="head">
+  <div class="wrap">
+    <h1>@{{.User.Username}}&rsquo;s Deal Feed</h1>
+    <p>Deals matching the brands, categories, and products you follow.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="prefs">
+    <div class="pref-box">
+      <h2>Followed Brands ({{len .Follows.Brands}})</h2>
+      {{if .Follows.Brands}}
+        <div class="pills">
+          {{range .Follows.Brands}}
+            <button class="pill" type="button" data-kind="brand" data-target="{{.}}" title="Click to unfollow">{{.}} &times;</button>
+          {{end}}
+        </div>
+      {{else}}
+        <p class="empty-note">No brands followed yet. Click <strong>+ Follow</strong> on any deal card.</p>
+      {{end}}
+    </div>
+
+    <div class="pref-box">
+      <h2>Followed Categories ({{len .Follows.Categories}})</h2>
+      {{if .Follows.Categories}}
+        <div class="pills">
+          {{range .Follows.Categories}}
+            <button class="pill" type="button" data-kind="category" data-target="{{.}}" title="Click to unfollow">{{index $.Catalog.DeptMap .}} &times;</button>
+          {{end}}
+        </div>
+      {{else}}
+        <p class="empty-note">No categories followed yet. Pick a category on the home page and click <strong>+ Follow</strong>.</p>
+      {{end}}
+    </div>
+
+    <div class="pref-box">
+      <h2>Saved Deals ({{len .Follows.Deals}})</h2>
+      {{if .Follows.Deals}}
+        <p class="empty-note">{{len .Follows.Deals}} saved deal(s) included below.</p>
+      {{else}}
+        <p class="empty-note">Tap the bookmark icon on any deal card to save it here.</p>
+      {{end}}
+    </div>
+  </section>
+
+  <h2 class="sec-title">Matching Deals ({{len .Matched}})</h2>
+  {{if .Matched}}
+    <div class="grid">
+      {{range .Matched}}
+        <article class="card">
+          <div class="thumb">
+            <span class="badge">{{.Discount}}% off</span>
+            <img src="{{.Image}}" alt="{{.Name}}" loading="lazy">
+          </div>
+          <div class="body">
+            <div class="brand">{{.Brand}}</div>
+            <h3 class="name">{{.Name}}</h3>
+            {{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+            <div class="cta"><a href="{{.URL}}" target="_blank" rel="nofollow sponsored noopener">See deal on Amazon &rarr;</a></div>
+          </div>
+        </article>
+      {{end}}
+    </div>
+  {{else}}
+    <div class="empty-feed">
+      <strong>Your feed is empty</strong>
+      <p style="margin:6px 0 0;color:var(--ink2)">Follow a few brands or categories to populate your personalized Cyber Monday list.</p>
+      <a href="/">Browse all {{.Catalog.TotalDeals}} deals</a>
+    </div>
+  {{end}}
+</main>
+
+<script>
+(function(){
+  var burger=document.getElementById("burgerBtn"),drawer=document.getElementById("mobDrawer"),back=document.getElementById("mobBackdrop"),close=document.getElementById("mobClose");
+  function toggle(o){drawer.classList.toggle("open",o);back.classList.toggle("open",o);}
+  if(burger)burger.onclick=function(){toggle(true);};
+  if(close)close.onclick=function(){toggle(false);};
+  if(back)back.onclick=function(){toggle(false);};
+
+  document.querySelectorAll(".pill[data-kind]").forEach(function(btn){
+    btn.addEventListener("click", async function(){
+      await fetch("/api/follow",{
+        method:"POST",
+        headers:{"Content-Type":"application/json","Accept":"application/json"},
+        body:JSON.stringify({kind:btn.dataset.kind,target:btn.dataset.target})
+      });
+      location.reload();
+    });
+  });
+})();
+</script>
+</body>
+</html>

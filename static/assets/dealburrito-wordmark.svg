@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 145" width="610" height="145">
+
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&amp;display=swap');
+      .wordmark-deal {
+        font-family: 'Fredoka', 'Arial Rounded MT Bold', 'Nunito', 'Segoe UI', sans-serif;
+        font-weight: 700;
+        fill: url(#dealGrad);
+        stroke: #151C3B;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+        paint-order: stroke fill;
+      }
+      .wordmark-burrito {
+        font-family: 'Fredoka', 'Arial Rounded MT Bold', 'Nunito', 'Segoe UI', sans-serif;
+        font-weight: 700;
+        fill: url(#burritoGrad);
+        stroke: #151C3B;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+        paint-order: stroke fill;
+      }
+      .tagline {
+        font-family: 'Fredoka', 'Arial Rounded MT Bold', 'Nunito', 'Segoe UI', sans-serif;
+        font-weight: 700;
+        fill: #151C3B;
+        letter-spacing: 0.08em;
+      }
+    </style>
+    <linearGradient id="dealGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F85A28"/>
+      <stop offset="100%" stop-color="#E3371A"/>
+    </linearGradient>
+    <linearGradient id="burritoGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FCC13A"/>
+      <stop offset="100%" stop-color="#EB9722"/>
+    </linearGradient>
+    <linearGradient id="sleeveGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FA9219"/>
+      <stop offset="65%" stop-color="#F1700D"/>
+      <stop offset="100%" stop-color="#DA4C14"/>
+    </linearGradient>
+    <linearGradient id="tortillaGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FCE0AF"/>
+      <stop offset="60%" stop-color="#F8CA88"/>
+      <stop offset="100%" stop-color="#E6A659"/>
+    </linearGradient>
+    <linearGradient id="foilGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F7FAFC"/>
+      <stop offset="50%" stop-color="#D7E1EB"/>
+      <stop offset="100%" stop-color="#A6B7C9"/>
+    </linearGradient>
+  </defs>
+
+
+  <text x="305" y="108" text-anchor="middle" font-size="108" stroke-width="20" letter-spacing="-1">
+    <tspan class="wordmark-deal">Deal</tspan><tspan class="wordmark-burrito">Burrito</tspan>
+  </text>
+
+</svg>
