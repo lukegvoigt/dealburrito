@@ -10,6 +10,8 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
@@ -186,6 +188,12 @@ func (a *App) RunScrapeOnce(ctx context.Context) {
 		collected = append(collected, bb...)
 	}
 
+	if sc, err := scrapeWithScrapling(ctx); err != nil {
+		log.Printf("scraper scrapling: %v", err)
+	} else if len(sc) > 0 {
+		collected = append(collected, sc...)
+	}
+
 	if len(collected) == 0 {
 		return
 	}
@@ -195,6 +203,35 @@ func (a *App) RunScrapeOnce(ctx context.Context) {
 	}
 	a.RefreshCatalog()
 	log.Printf("scraper refreshed: %d incoming items, catalog total=%d", len(collected), a.getCatalog().TotalDeals)
+}
+
+func scrapeWithScrapling(ctx context.Context) ([]ScrapedDeal, error) {
+	py := os.Getenv("SCRAPLING_PYTHON")
+	if py == "" {
+		py = "/opt/dealburrito/venv/bin/python"
+	}
+	script := os.Getenv("SCRAPLING_SCRIPT")
+	if script == "" {
+		script = "/opt/dealburrito/scripts/scrapling_deals.py"
+	}
+	if _, err := os.Stat(py); err != nil {
+		return nil, nil
+	}
+	if _, err := os.Stat(script); err != nil {
+		return nil, nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, py, script)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	var deals []ScrapedDeal
+	if err := json.Unmarshal(out, &deals); err != nil {
+		return nil, err
+	}
+	return deals, nil
 }
 
 func fetchBody(ctx context.Context, client *http.Client, rawURL string) ([]byte, error) {

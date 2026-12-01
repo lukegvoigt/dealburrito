@@ -4,3 +4,4 @@ dealburrito.db-shm
 dealburrito
 dealburrito.exe
 .env
+venv/
