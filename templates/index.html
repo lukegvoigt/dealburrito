@@ -40,9 +40,9 @@
 
   /* Navbar */
   .nav{position:relative;z-index:50;background:#101632;border-bottom:1px solid rgba(255,255,255,.08)}
-  .nav-in{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:10px;padding-bottom:10px}
-  .logo{display:flex;align-items:center;text-decoration:none;min-width:0}
-  .logo img{display:block;height:42px;width:auto;max-width:100%}
+  .nav-in{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;padding-bottom:10px}
+  .logo{display:flex;align-items:center;text-decoration:none;flex:0 1 auto;min-width:0}
+  .logo img{display:block;height:54px;width:auto;max-width:100%;object-fit:contain;object-position:left center}
   .nav-links{display:flex;align-items:center;gap:8px}
   .nav-btn{
     display:inline-flex;align-items:center;gap:6px;
@@ -286,8 +286,9 @@
     .name{font-size:13.5px}
     .thumb img{inset:10px;width:calc(100% - 20px);height:calc(100% - 20px)}
     header.hero{padding:26px 0 24px}
-    .logo img{height:34px}
-    .foot-brand img{height:26px}
+    .nav-in{padding-top:8px;padding-bottom:8px;gap:10px}
+    .logo img{height:44px;max-width:calc(100vw - 92px)}
+    .foot-brand img{height:28px}
   }
   @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>

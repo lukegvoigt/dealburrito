@@ -23,8 +23,9 @@
   .wrap{max-width:1180px;margin:0 auto;padding:0 18px;width:100%}
 
   .nav{position:relative;z-index:50;background:#101632;border-bottom:1px solid rgba(255,255,255,.08)}
-  .nav-in{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:10px;padding-bottom:10px}
-  .logo img{display:block;height:40px;width:auto}
+  .nav-in{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;padding-bottom:10px}
+  .logo{display:flex;align-items:center;min-width:0}
+  .logo img{display:block;height:52px;width:auto;max-width:100%;object-fit:contain;object-position:left center}
   .nav-links{display:flex;align-items:center;gap:8px}
   .nav-btn{
     display:inline-flex;align-items:center;gap:6px;
@@ -92,7 +93,7 @@
   .empty-feed a{display:inline-block;margin-top:12px;background:var(--accent);color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-weight:700;font-size:14px}
 
   @media (max-width:900px){.nav-links{display:none}.burger{display:inline-flex}}
-  @media (max-width:560px){.grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}}
+  @media (max-width:560px){.grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}.logo img{height:44px;max-width:calc(100vw - 92px)}}
 </style>
 </head>
 <body>
