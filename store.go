@@ -2,31 +2,53 @@ package main
 
 import (
 	"crypto/rand"
-	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
+	bolt "go.etcd.io/bbolt"
 	"golang.org/x/crypto/bcrypt"
-	_ "modernc.org/sqlite"
 )
 
 var (
-	ErrUserExists  = errors.New("username or email already taken")
-	ErrBadCreds    = errors.New("invalid username/email or password")
+	ErrUserExists   = errors.New("username or email already taken")
+	ErrBadCreds     = errors.New("invalid username/email or password")
 	ErrInvalidInput = errors.New("invalid input")
 )
 
 var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9_]{3,24}$`)
+
+var (
+	bktUsersByID    = []byte("users_by_id")
+	bktUserByName   = []byte("user_by_name")
+	bktUserByEmail  = []byte("user_by_email")
+	bktSessions     = []byte("sessions")
+	bktFollows      = []byte("follows")
+)
 
 type User struct {
 	ID        int64     `json:"id"`
 	Username  string    `json:"username"`
 	Email     string    `json:"email"`
 	CreatedAt time.Time `json:"createdAt"`
+}
+
+type userRecord struct {
+	ID           int64     `json:"id"`
+	Username     string    `json:"username"`
+	Email        string    `json:"email"`
+	PasswordHash string    `json:"passwordHash"`
+	CreatedAt    time.Time `json:"createdAt"`
+}
+
+type sessionRecord struct {
+	UserID    int64     `json:"userId"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 type FollowSet struct {
@@ -36,52 +58,44 @@ type FollowSet struct {
 }
 
 type Store struct {
-	db *sql.DB
+	db *bolt.DB
 }
 
 func OpenStore(dbPath string) (*Store, error) {
-	db, err := sql.Open("sqlite", dbPath)
+	db, err := bolt.Open(dbPath, 0600, &bolt.Options{Timeout: 3 * time.Second})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open bbolt: %w", err)
 	}
-	db.SetMaxOpenConns(1)
-
-	stmts := []string{
-		`PRAGMA journal_mode=WAL;`,
-		`PRAGMA foreign_keys=ON;`,
-		`CREATE TABLE IF NOT EXISTS users (
-			id INTEGER PRIMARY KEY AUTOINCREMENT,
-			username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-			email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-			password_hash TEXT NOT NULL,
-			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-		);`,
-		`CREATE TABLE IF NOT EXISTS sessions (
-			token TEXT PRIMARY KEY,
-			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-			expires_at DATETIME NOT NULL
-		);`,
-		`CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);`,
-		`CREATE TABLE IF NOT EXISTS follows (
-			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-			kind TEXT NOT NULL CHECK(kind IN ('brand', 'category', 'deal')),
-			target TEXT NOT NULL,
-			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			PRIMARY KEY (user_id, kind, target)
-		);`,
-		`CREATE INDEX IF NOT EXISTS idx_follows_user ON follows(user_id);`,
-	}
-	for _, s := range stmts {
-		if _, err := db.Exec(s); err != nil {
-			db.Close()
-			return nil, fmt.Errorf("init db: %w", err)
+	err = db.Update(func(tx *bolt.Tx) error {
+		for _, b := range [][]byte{bktUsersByID, bktUserByName, bktUserByEmail, bktSessions, bktFollows} {
+			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
+				return err
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("init buckets: %w", err)
 	}
 	return &Store{db: db}, nil
 }
 
 func (s *Store) Close() error {
 	return s.db.Close()
+}
+
+func itob(v int64) []byte {
+	b := make([]byte, 8)
+	binary.BigEndian.PutUint64(b, uint64(v))
+	return b
+}
+
+func btoi(b []byte) int64 {
+	if len(b) != 8 {
+		return 0
+	}
+	return int64(binary.BigEndian.Uint64(b))
 }
 
 func (s *Store) CreateUser(username, email, password string) (*User, error) {
@@ -103,18 +117,53 @@ func (s *Store) CreateUser(username, email, password string) (*User, error) {
 		return nil, err
 	}
 
-	res, err := s.db.Exec(
-		`INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)`,
-		username, email, string(hash),
-	)
-	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
-			return nil, ErrUserExists
+	nameKey := []byte(strings.ToLower(username))
+	emailKey := []byte(email)
+	now := time.Now().UTC()
+	var created User
+
+	err = s.db.Update(func(tx *bolt.Tx) error {
+		byName := tx.Bucket(bktUserByName)
+		byEmail := tx.Bucket(bktUserByEmail)
+		byID := tx.Bucket(bktUsersByID)
+
+		if byName.Get(nameKey) != nil || byEmail.Get(emailKey) != nil {
+			return ErrUserExists
 		}
+
+		seq, err := byID.NextSequence()
+		if err != nil {
+			return err
+		}
+		id := int64(seq)
+		rec := userRecord{
+			ID:           id,
+			Username:     username,
+			Email:        email,
+			PasswordHash: string(hash),
+			CreatedAt:    now,
+		}
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			return err
+		}
+		idBytes := itob(id)
+		if err := byID.Put(idBytes, raw); err != nil {
+			return err
+		}
+		if err := byName.Put(nameKey, idBytes); err != nil {
+			return err
+		}
+		if err := byEmail.Put(emailKey, idBytes); err != nil {
+			return err
+		}
+		created = User{ID: id, Username: username, Email: email, CreatedAt: now}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	id, _ := res.LastInsertId()
-	return &User{ID: id, Username: username, Email: email, CreatedAt: time.Now().UTC()}, nil
+	return &created, nil
 }
 
 func (s *Store) Authenticate(login, password string) (*User, error) {
@@ -123,23 +172,30 @@ func (s *Store) Authenticate(login, password string) (*User, error) {
 		return nil, ErrBadCreds
 	}
 
-	var u User
-	var hash string
-	err := s.db.QueryRow(
-		`SELECT id, username, email, password_hash, created_at FROM users WHERE username = ? OR email = ? LIMIT 1`,
-		login, strings.ToLower(login),
-	).Scan(&u.ID, &u.Username, &u.Email, &hash, &u.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrBadCreds
-	}
+	var rec userRecord
+	err := s.db.View(func(tx *bolt.Tx) error {
+		key := []byte(strings.ToLower(login))
+		idBytes := tx.Bucket(bktUserByName).Get(key)
+		if idBytes == nil {
+			idBytes = tx.Bucket(bktUserByEmail).Get(key)
+		}
+		if idBytes == nil {
+			return ErrBadCreds
+		}
+		raw := tx.Bucket(bktUsersByID).Get(idBytes)
+		if raw == nil {
+			return ErrBadCreds
+		}
+		return json.Unmarshal(raw, &rec)
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)); err != nil {
+	if err := bcrypt.CompareHashAndPassword([]byte(rec.PasswordHash), []byte(password)); err != nil {
 		return nil, ErrBadCreds
 	}
-	return &u, nil
+	return &User{ID: rec.ID, Username: rec.Username, Email: rec.Email, CreatedAt: rec.CreatedAt}, nil
 }
 
 func (s *Store) CreateSession(userID int64) (string, time.Time, error) {
@@ -149,7 +205,15 @@ func (s *Store) CreateSession(userID int64) (string, time.Time, error) {
 	}
 	token := hex.EncodeToString(buf)
 	exp := time.Now().UTC().Add(30 * 24 * time.Hour)
-	if _, err := s.db.Exec(`INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)`, token, userID, exp); err != nil {
+
+	raw, err := json.Marshal(sessionRecord{UserID: userID, ExpiresAt: exp})
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	err = s.db.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket(bktSessions).Put([]byte(token), raw)
+	})
+	if err != nil {
 		return "", time.Time{}, err
 	}
 	return token, exp, nil
@@ -159,33 +223,48 @@ func (s *Store) GetUserBySession(token string) (*User, error) {
 	if token == "" {
 		return nil, nil
 	}
-	var u User
-	var exp time.Time
-	err := s.db.QueryRow(`
-		SELECT u.id, u.username, u.email, u.created_at, s.expires_at
-		FROM sessions s
-		JOIN users u ON u.id = s.user_id
-		WHERE s.token = ?
-	`, token).Scan(&u.ID, &u.Username, &u.Email, &u.CreatedAt, &exp)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
+	var sess sessionRecord
+	var rec userRecord
+	expired := false
+
+	err := s.db.View(func(tx *bolt.Tx) error {
+		raw := tx.Bucket(bktSessions).Get([]byte(token))
+		if raw == nil {
+			return nil
+		}
+		if err := json.Unmarshal(raw, &sess); err != nil {
+			return err
+		}
+		if time.Now().UTC().After(sess.ExpiresAt) {
+			expired = true
+			return nil
+		}
+		uraw := tx.Bucket(bktUsersByID).Get(itob(sess.UserID))
+		if uraw == nil {
+			return nil
+		}
+		return json.Unmarshal(uraw, &rec)
+	})
 	if err != nil {
 		return nil, err
 	}
-	if time.Now().UTC().After(exp) {
-		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token = ?`, token)
+	if expired {
+		_ = s.DeleteSession(token)
 		return nil, nil
 	}
-	return &u, nil
+	if rec.ID == 0 {
+		return nil, nil
+	}
+	return &User{ID: rec.ID, Username: rec.Username, Email: rec.Email, CreatedAt: rec.CreatedAt}, nil
 }
 
 func (s *Store) DeleteSession(token string) error {
 	if token == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`DELETE FROM sessions WHERE token = ?`, token)
-	return err
+	return s.db.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket(bktSessions).Delete([]byte(token))
+	})
 }
 
 func (s *Store) ToggleFollow(userID int64, kind, target string) (following bool, err error) {
@@ -194,26 +273,25 @@ func (s *Store) ToggleFollow(userID int64, kind, target string) (following bool,
 		return false, ErrInvalidInput
 	}
 
-	var exists int
-	err = s.db.QueryRow(
-		`SELECT 1 FROM follows WHERE user_id = ? AND kind = ? AND target = ?`,
-		userID, kind, target,
-	).Scan(&exists)
-	if err == nil {
-		_, err = s.db.Exec(
-			`DELETE FROM follows WHERE user_id = ? AND kind = ? AND target = ?`,
-			userID, kind, target,
-		)
-		return false, err
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, err
-	}
-	_, err = s.db.Exec(
-		`INSERT INTO follows (user_id, kind, target) VALUES (?, ?, ?)`,
-		userID, kind, target,
-	)
-	return true, err
+	err = s.db.Update(func(tx *bolt.Tx) error {
+		root := tx.Bucket(bktFollows)
+		ub, err := root.CreateBucketIfNotExists(itob(userID))
+		if err != nil {
+			return err
+		}
+		kb, err := ub.CreateBucketIfNotExists([]byte(kind))
+		if err != nil {
+			return err
+		}
+		tkey := []byte(target)
+		if kb.Get(tkey) != nil {
+			following = false
+			return kb.Delete(tkey)
+		}
+		following = true
+		return kb.Put(tkey, []byte("1"))
+	})
+	return following, err
 }
 
 func (s *Store) GetFollows(userID int64) (FollowSet, error) {
@@ -222,24 +300,25 @@ func (s *Store) GetFollows(userID int64) (FollowSet, error) {
 		Categories: []string{},
 		Deals:      []string{},
 	}
-	rows, err := s.db.Query(`SELECT kind, target FROM follows WHERE user_id = ? ORDER BY created_at DESC`, userID)
-	if err != nil {
-		return fs, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var kind, target string
-		if err := rows.Scan(&kind, &target); err != nil {
-			return fs, err
+	err := s.db.View(func(tx *bolt.Tx) error {
+		ub := tx.Bucket(bktFollows).Bucket(itob(userID))
+		if ub == nil {
+			return nil
 		}
-		switch kind {
-		case "brand":
-			fs.Brands = append(fs.Brands, target)
-		case "category":
-			fs.Categories = append(fs.Categories, target)
-		case "deal":
-			fs.Deals = append(fs.Deals, target)
+		readKind := func(kind string, dest *[]string) {
+			kb := ub.Bucket([]byte(kind))
+			if kb == nil {
+				return
+			}
+			_ = kb.ForEach(func(k, _ []byte) error {
+				*dest = append(*dest, string(k))
+				return nil
+			})
 		}
-	}
-	return fs, rows.Err()
+		readKind("brand", &fs.Brands)
+		readKind("category", &fs.Categories)
+		readKind("deal", &fs.Deals)
+		return nil
+	})
+	return fs, err
 }
