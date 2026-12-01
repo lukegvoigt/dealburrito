@@ -399,6 +399,7 @@
     <div class="chips" role="group" aria-label="Filters">
       <button class="chip hot" id="f50" aria-pressed="false">50%+ off only</button>
       <button class="chip" id="f60" aria-pressed="false">60%+ off only</button>
+      <button class="chip" id="fLive" aria-pressed="false">Live feed only</button>
       <button class="chip follow-chip" id="fFollow" aria-pressed="false">Following only</button>
     </div>
   </div>
@@ -485,11 +486,12 @@ window.__INIT__ = {
   var clear = document.getElementById("clear");
   var f50 = document.getElementById("f50");
   var f60 = document.getElementById("f60");
+  var fLive = document.getElementById("fLive");
   var fFollow = document.getElementById("fFollow");
   var followCatBtn = document.getElementById("followCatBtn");
   var deptBox = document.getElementById("deptChips");
 
-  var state = { q: "", dept: "", min: 0, sort: "pct", onlyFollowed: false };
+  var state = { q: "", dept: "", min: 0, sort: "pct", onlyFollowed: false, onlyLive: false };
   var pendingFollow = null;
 
   function followSets(){
@@ -545,9 +547,10 @@ window.__INIT__ = {
       : '<div class="ph">' + esc(initials) + '</div>';
     var isSaved = sets.deals.has(d.a);
     var isBrand = sets.brands.has(d.b);
+    var ctaLabel = (d.store && d.store !== "Amazon") ? ("See deal at " + esc(d.store) + " &rarr;") : "See deal on Amazon &rarr;";
     return '<article class="card">' +
       '<div class="thumb">' +
-        '<span class="badge">' + d.p + '% off</span>' +
+        '<span class="badge">' + (d.live ? 'LIVE &middot; ' : '') + d.p + '% off</span>' +
         '<button class="save-btn' + (isSaved ? ' on' : '') + '" type="button" data-follow-kind="deal" data-follow-target="' + esc(d.a) + '" aria-label="' + (isSaved ? 'Remove saved deal' : 'Save deal') + '" title="' + (isSaved ? 'Saved' : 'Save deal') + '">' +
           '<svg width="16" height="16" viewBox="0 0 24 24" fill="' + (isSaved ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2.1"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>' +
         '</button>' +
@@ -560,7 +563,7 @@ window.__INIT__ = {
         '</div>' +
         '<h2 class="name">' + esc(d.n) + '</h2>' +
         (d.o ? '<p class="note">' + esc(d.o) + '</p>' : '') +
-        '<div class="cta"><a href="' + esc(d.u) + '" target="_blank" rel="nofollow sponsored noopener">See deal on Amazon &rarr;</a></div>' +
+        '<div class="cta"><a href="' + esc(d.u) + '" target="_blank" rel="nofollow sponsored noopener">' + ctaLabel + '</a></div>' +
       '</div>' +
     '</article>';
   }
@@ -571,8 +574,9 @@ window.__INIT__ = {
     var list = deals.filter(function(d){
       if(d.p < state.min) return false;
       if(state.dept && d.d !== state.dept) return false;
+      if(state.onlyLive && !d.live) return false;
       if(state.onlyFollowed && !(sets.deals.has(d.a) || sets.brands.has(d.b) || sets.categories.has(d.d))) return false;
-      if(term && (d.n + " " + d.b + " " + d.o).toLowerCase().indexOf(term) === -1) return false;
+      if(term && (d.n + " " + d.b + " " + d.o + " " + (d.store || "")).toLowerCase().indexOf(term) === -1) return false;
       return true;
     });
     if(state.sort === "brand") list.sort(function(a,b){ return a.b.localeCompare(b.b) || b.p - a.p; });
@@ -593,13 +597,14 @@ window.__INIT__ = {
       }, { once: true });
     });
 
-    var active = !!(term || state.dept || state.min > 0 || state.onlyFollowed);
+    var active = !!(term || state.dept || state.min > 0 || state.onlyFollowed || state.onlyLive);
     clear.hidden = !active;
     document.querySelectorAll("#deptChips .chip").forEach(function(c){
       c.setAttribute("aria-pressed", (c.dataset.dept || "") === state.dept ? "true" : "false");
     });
     f50.setAttribute("aria-pressed", state.min === 50 ? "true" : "false");
     f60.setAttribute("aria-pressed", state.min === 60 ? "true" : "false");
+    fLive.setAttribute("aria-pressed", state.onlyLive ? "true" : "false");
     fFollow.setAttribute("aria-pressed", state.onlyFollowed ? "true" : "false");
 
     if(state.dept){
@@ -654,12 +659,13 @@ window.__INIT__ = {
   sort.addEventListener("change", function(){ state.sort = sort.value; render(); });
   f50.onclick = function(){ state.min = state.min === 50 ? 0 : 50; render(); };
   f60.onclick = function(){ state.min = state.min === 60 ? 0 : 60; render(); };
+  fLive.onclick = function(){ state.onlyLive = !state.onlyLive; render(); };
   fFollow.onclick = function(){
     if(!user){ openAuthModal("signup"); return; }
     state.onlyFollowed = !state.onlyFollowed;
     render();
   };
-  clear.onclick = function(){ state = { q:"", dept:"", min:0, sort:"pct", onlyFollowed:false }; q.value=""; sort.value="pct"; render(); };
+  clear.onclick = function(){ state = { q:"", dept:"", min:0, sort:"pct", onlyFollowed:false, onlyLive:false }; q.value=""; sort.value="pct"; render(); };
 
   function goToDeals(){
     var bar = document.querySelector(".toolbar");

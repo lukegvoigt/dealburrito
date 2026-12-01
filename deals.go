@@ -41,6 +41,8 @@ type Deal struct {
 	Image    string `json:"i"`
 	Brand    string `json:"b"`
 	URL      string `json:"u"`
+	Store    string `json:"store,omitempty"`
+	IsLive   bool   `json:"live,omitempty"`
 }
 
 type Catalog struct {

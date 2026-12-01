@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -26,9 +27,29 @@ type contextKey string
 const userContextKey contextKey = "user"
 
 type App struct {
-	catalog *Catalog
-	store   *Store
-	tmpl    *template.Template
+	mu          sync.RWMutex
+	baseCatalog *Catalog
+	catalog     *Catalog
+	store       *Store
+	tmpl        *template.Template
+}
+
+func (a *App) getCatalog() *Catalog {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.catalog
+}
+
+func (a *App) RefreshCatalog() {
+	scraped, err := a.store.LoadScrapedDeals()
+	if err != nil {
+		log.Printf("load scraped deals: %v", err)
+		return
+	}
+	merged := MergeCatalog(a.baseCatalog, scraped)
+	a.mu.Lock()
+	a.catalog = merged
+	a.mu.Unlock()
 }
 
 func main() {
@@ -55,6 +76,9 @@ func main() {
 		log.Fatalf("open store: %v", err)
 	}
 	defer store.Close()
+	if err := store.InitScraperBucket(); err != nil {
+		log.Fatalf("init scraper bucket: %v", err)
+	}
 
 	funcMap := template.FuncMap{
 		"json": func(v any) (template.JS, error) {
@@ -74,10 +98,16 @@ func main() {
 	}
 
 	app := &App{
-		catalog: catalog,
-		store:   store,
-		tmpl:    tmpl,
+		baseCatalog: catalog,
+		catalog:     catalog,
+		store:       store,
+		tmpl:        tmpl,
 	}
+	app.RefreshCatalog()
+
+	scrapeCtx, scrapeCancel := context.WithCancel(context.Background())
+	defer scrapeCancel()
+	StartScraperLoop(scrapeCtx, app, 30*time.Minute)
 
 	staticSub, err := fs.Sub(embeddedFS, "static")
 	if err != nil {
@@ -212,7 +242,7 @@ func (a *App) handleHome(w http.ResponseWriter, r *http.Request) {
 		User    *User
 		Follows FollowSet
 	}{
-		Catalog: a.catalog,
+		Catalog: a.getCatalog(),
 		User:    user,
 		Follows: follows,
 	}
@@ -248,8 +278,9 @@ func (a *App) handleFollowing(w http.ResponseWriter, r *http.Request) {
 		dealSet[d] = true
 	}
 
+	cat := a.getCatalog()
 	var matched []Deal
-	for _, d := range a.catalog.Deals {
+	for _, d := range cat.Deals {
 		if dealSet[d.ASIN] || brandSet[d.Brand] || catSet[d.Dept] {
 			matched = append(matched, d)
 		}
@@ -261,7 +292,7 @@ func (a *App) handleFollowing(w http.ResponseWriter, r *http.Request) {
 		Follows FollowSet
 		Matched []Deal
 	}{
-		Catalog: a.catalog,
+		Catalog: cat,
 		User:    user,
 		Follows: follows,
 		Matched: matched,
