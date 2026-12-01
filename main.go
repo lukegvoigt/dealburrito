@@ -30,6 +30,7 @@ type App struct {
 	mu          sync.RWMutex
 	baseCatalog *Catalog
 	catalog     *Catalog
+	lastScrape  ScrapeStats
 	store       *Store
 	tmpl        *template.Template
 }
@@ -107,7 +108,7 @@ func main() {
 
 	scrapeCtx, scrapeCancel := context.WithCancel(context.Background())
 	defer scrapeCancel()
-	StartScraperLoop(scrapeCtx, app, 30*time.Minute)
+	StartScraperLoop(scrapeCtx, app, 15*time.Minute)
 
 	staticSub, err := fs.Sub(embeddedFS, "static")
 	if err != nil {
@@ -119,6 +120,12 @@ func main() {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
+	})
+	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
+		app.mu.RLock()
+		st := app.lastScrape
+		app.mu.RUnlock()
+		writeJSON(w, http.StatusOK, st)
 	})
 	mux.HandleFunc("GET /", app.handleHome)
 	mux.HandleFunc("GET /following", app.handleFollowing)

@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestStoreFlow(t *testing.T) {
@@ -59,5 +60,46 @@ func TestStoreFlow(t *testing.T) {
 	gone, err := s.GetUserBySession(tok)
 	if err != nil || gone != nil {
 		t.Fatalf("expected nil session after delete, got %+v %v", gone, err)
+	}
+}
+
+func TestSyncScrapedDealsExpiration(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "scrape.db")
+	s, err := OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer s.Close()
+	if err := s.InitScraperBucket(); err != nil {
+		t.Fatalf("InitScraperBucket: %v", err)
+	}
+
+	past := time.Now().UTC().Add(-1 * time.Hour)
+	future := time.Now().UTC().Add(4 * time.Hour)
+
+	in := []ScrapedDeal{
+		{ID: "dn:expired", Name: "Expired", Source: "DealNews", ExpiresAt: &past},
+		{ID: "dn:active", Name: "Active DN", Source: "DealNews", ExpiresAt: &future},
+		{ID: "woot:1", Name: "Woot Deal", Source: "Woot"},
+	}
+	added, _, _, err := s.SyncScrapedDeals(in, map[string]bool{"DealNews": true, "Woot": true})
+	if err != nil || added != 2 {
+		t.Fatalf("expected 2 added (1 expired skipped), got added=%d err=%v", added, err)
+	}
+
+	// Miss 1 for Woot (grace = 1)
+	_, _, rem1, err := s.SyncScrapedDeals([]ScrapedDeal{
+		{ID: "dn:active", Name: "Active DN", Source: "DealNews", ExpiresAt: &future},
+	}, map[string]bool{"DealNews": true, "Woot": true})
+	if err != nil || rem1 != 0 {
+		t.Fatalf("expected 0 removed on 1st miss, got %d err=%v", rem1, err)
+	}
+
+	// Miss 2 for Woot -> pruned!
+	_, _, rem2, err := s.SyncScrapedDeals([]ScrapedDeal{
+		{ID: "dn:active", Name: "Active DN", Source: "DealNews", ExpiresAt: &future},
+	}, map[string]bool{"DealNews": true, "Woot": true})
+	if err != nil || rem2 != 1 {
+		t.Fatalf("expected 1 removed on 2nd miss, got %d err=%v", rem2, err)
 	}
 }

@@ -24,19 +24,31 @@ import (
 var bktScrapedDeals = []byte("scraped_deals")
 
 type ScrapedDeal struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"n"`
-	Note      string    `json:"o"`
-	Dept      string    `json:"d"`
-	ASIN      string    `json:"a"`
-	Discount  int       `json:"p"`
-	Price     string    `json:"price,omitempty"`
-	Store     string    `json:"store"`
-	Source    string    `json:"source"`
-	Image     string    `json:"i"`
-	Brand     string    `json:"b"`
-	URL       string    `json:"u"`
-	ScrapedAt time.Time `json:"scrapedAt"`
+	ID         string     `json:"id"`
+	Name       string     `json:"n"`
+	Note       string     `json:"o"`
+	Dept       string     `json:"d"`
+	ASIN       string     `json:"a"`
+	Discount   int        `json:"p"`
+	Price      string     `json:"price,omitempty"`
+	Store      string     `json:"store"`
+	Source     string     `json:"source"`
+	Image      string     `json:"i"`
+	Brand      string     `json:"b"`
+	URL        string     `json:"u"`
+	ScrapedAt  time.Time  `json:"scrapedAt"`
+	LastSeen   time.Time  `json:"lastSeen"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+	MissedRuns int        `json:"missedRuns,omitempty"`
+}
+
+type ScrapeStats struct {
+	LastRunAt   time.Time      `json:"lastRunAt"`
+	Added       int            `json:"added"`
+	Updated     int            `json:"updated"`
+	Removed     int            `json:"removed"`
+	ActiveDeals int            `json:"activeDeals"`
+	Sources     map[string]int `json:"sources"`
 }
 
 type rssFeed struct {
@@ -55,6 +67,7 @@ type rssItem struct {
 	Retailer    string   `xml:"retailer"`
 	Category    string   `xml:"category"`
 	Price       string   `xml:"price"`
+	Expires     string   `xml:"expires"`
 	Media       rssMedia `xml:"content"`
 }
 
@@ -63,12 +76,12 @@ type rssMedia struct {
 }
 
 var (
-	reHTMLTag  = regexp.MustCompile(`<[^>]*>`)
-	reImgSrc   = regexp.MustCompile(`src=["']([^"']+)["']`)
-	rePctOff   = regexp.MustCompile(`(?i)(\d{1,2})\s*%\s*off`)
-	rePrice    = regexp.MustCompile(`\$([0-9,]+(?:\.[0-9]{2})?)`)
-	reASIN     = regexp.MustCompile(`/(?:dp|gp/product)/(B0[A-Z0-9]{8})`)
-	reSpace    = regexp.MustCompile(`\s+`)
+	reHTMLTag = regexp.MustCompile(`<[^>]*>`)
+	reImgSrc  = regexp.MustCompile(`src=["']([^"']+)["']`)
+	rePctOff  = regexp.MustCompile(`(?i)(\d{1,2})\s*%\s*off`)
+	rePrice   = regexp.MustCompile(`\$([0-9,]+(?:\.[0-9]{2})?)`)
+	reASIN    = regexp.MustCompile(`/(?:dp|gp/product)/(B0[A-Z0-9]{8})`)
+	reSpace   = regexp.MustCompile(`\s+`)
 )
 
 var knownBrands = []string{
@@ -95,43 +108,117 @@ func (s *Store) InitScraperBucket() error {
 	})
 }
 
-func (s *Store) SaveScrapedDeals(deals []ScrapedDeal) error {
-	cutoff := time.Now().UTC().Add(-7 * 24 * time.Hour)
-	return s.db.Update(func(tx *bolt.Tx) error {
+// SyncScrapedDeals upserts deals from sources that succeeded in this run and
+// removes expired deals:
+//   - Any deal whose ExpiresAt is in the past
+//   - Catalog-style sources (SmartValueChoice, Woot) missing from 2+ consecutive successful runs
+//   - RSS feed items (Slickdeals, DealNews, Ben's Bargains) not seen for >36 hours
+func (s *Store) SyncScrapedDeals(incoming []ScrapedDeal, succeededSources map[string]bool) (added, updated, removed int, err error) {
+	now := time.Now().UTC()
+	rssMaxAge := 36 * time.Hour
+
+	incomingByID := make(map[string]ScrapedDeal, len(incoming))
+	for _, d := range incoming {
+		if d.ExpiresAt != nil && d.ExpiresAt.Before(now) {
+			continue
+		}
+		if d.LastSeen.IsZero() {
+			d.LastSeen = now
+		}
+		if d.ScrapedAt.IsZero() {
+			d.ScrapedAt = now
+		}
+		incomingByID[d.ID] = d
+	}
+
+	err = s.db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(bktScrapedDeals)
 		if b == nil {
-			var err error
-			b, err = tx.CreateBucketIfNotExists(bktScrapedDeals)
-			if err != nil {
-				return err
+			var berr error
+			b, berr = tx.CreateBucketIfNotExists(bktScrapedDeals)
+			if berr != nil {
+				return berr
 			}
 		}
-		// Prune deals older than 7 days
-		var stale [][]byte
+
+		var toDelete [][]byte
+		var toUpdate []ScrapedDeal
+
 		_ = b.ForEach(func(k, v []byte) error {
-			var d ScrapedDeal
-			if err := json.Unmarshal(v, &d); err == nil && d.ScrapedAt.Before(cutoff) {
-				stale = append(stale, append([]byte(nil), k...))
+			var existing ScrapedDeal
+			if err := json.Unmarshal(v, &existing); err != nil {
+				toDelete = append(toDelete, append([]byte(nil), k...))
+				return nil
+			}
+			// 1. Explicit expiration timestamp passed
+			if existing.ExpiresAt != nil && existing.ExpiresAt.Before(now) {
+				toDelete = append(toDelete, append([]byte(nil), k...))
+				return nil
+			}
+			// 2. Seen in this run -> keep and reset MissedRuns
+			if fresh, ok := incomingByID[existing.ID]; ok {
+				fresh.ScrapedAt = existing.ScrapedAt
+				fresh.LastSeen = now
+				fresh.MissedRuns = 0
+				toUpdate = append(toUpdate, fresh)
+				delete(incomingByID, existing.ID)
+				updated++
+				return nil
+			}
+			// 3. Not in this run -> expire based on source type
+			isCatalogSource := existing.Source == "SmartValueChoice" || existing.Source == "Woot"
+			if isCatalogSource && succeededSources[existing.Source] {
+				existing.MissedRuns++
+				if existing.MissedRuns >= 2 {
+					toDelete = append(toDelete, append([]byte(nil), k...))
+					return nil
+				}
+				toUpdate = append(toUpdate, existing)
+				return nil
+			}
+			last := existing.LastSeen
+			if last.IsZero() {
+				last = existing.ScrapedAt
+			}
+			if now.Sub(last) > rssMaxAge {
+				toDelete = append(toDelete, append([]byte(nil), k...))
+				return nil
 			}
 			return nil
 		})
-		for _, k := range stale {
-			_ = b.Delete(k)
-		}
-		for _, d := range deals {
-			raw, err := json.Marshal(d)
-			if err != nil {
-				continue
-			}
-			if err := b.Put([]byte(d.ID), raw); err != nil {
+
+		for _, k := range toDelete {
+			if err := b.Delete(k); err != nil {
 				return err
 			}
+			removed++
+		}
+		for _, d := range toUpdate {
+			raw, merr := json.Marshal(d)
+			if merr != nil {
+				continue
+			}
+			if perr := b.Put([]byte(d.ID), raw); perr != nil {
+				return perr
+			}
+		}
+		for _, d := range incomingByID {
+			raw, merr := json.Marshal(d)
+			if merr != nil {
+				continue
+			}
+			if perr := b.Put([]byte(d.ID), raw); perr != nil {
+				return perr
+			}
+			added++
 		}
 		return nil
 	})
+	return added, updated, removed, err
 }
 
 func (s *Store) LoadScrapedDeals() ([]ScrapedDeal, error) {
+	now := time.Now().UTC()
 	var out []ScrapedDeal
 	err := s.db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket(bktScrapedDeals)
@@ -141,6 +228,9 @@ func (s *Store) LoadScrapedDeals() ([]ScrapedDeal, error) {
 		return b.ForEach(func(_, v []byte) error {
 			var d ScrapedDeal
 			if err := json.Unmarshal(v, &d); err == nil {
+				if d.ExpiresAt != nil && d.ExpiresAt.Before(now) {
+					return nil
+				}
 				out = append(out, d)
 			}
 			return nil
@@ -150,7 +240,6 @@ func (s *Store) LoadScrapedDeals() ([]ScrapedDeal, error) {
 }
 
 func StartScraperLoop(ctx context.Context, app *App, interval time.Duration) {
-	// Run once shortly after startup, then on ticker.
 	go func() {
 		app.RunScrapeOnce(ctx)
 		t := time.NewTicker(interval)
@@ -169,40 +258,67 @@ func StartScraperLoop(ctx context.Context, app *App, interval time.Duration) {
 func (a *App) RunScrapeOnce(ctx context.Context) {
 	client := &http.Client{Timeout: 15 * time.Second}
 	var collected []ScrapedDeal
+	succeeded := make(map[string]bool)
+	sourceCounts := make(map[string]int)
 
 	if sd, err := scrapeSlickdealsRSS(ctx, client); err != nil {
 		log.Printf("scraper slickdeals: %v", err)
 	} else {
 		collected = append(collected, sd...)
+		succeeded["Slickdeals"] = true
+		sourceCounts["Slickdeals"] = len(sd)
 	}
 
 	if dn, err := scrapeDealNewsRSS(ctx, client); err != nil {
 		log.Printf("scraper dealnews: %v", err)
 	} else {
 		collected = append(collected, dn...)
+		succeeded["DealNews"] = true
+		sourceCounts["DealNews"] = len(dn)
 	}
 
 	if bb, err := scrapeBensBargainsRSS(ctx, client); err != nil {
 		log.Printf("scraper bensbargains: %v", err)
 	} else {
 		collected = append(collected, bb...)
+		succeeded["Ben's Bargains"] = true
+		sourceCounts["Ben's Bargains"] = len(bb)
 	}
 
 	if sc, err := scrapeWithScrapling(ctx); err != nil {
 		log.Printf("scraper scrapling: %v", err)
 	} else if len(sc) > 0 {
 		collected = append(collected, sc...)
+		for _, d := range sc {
+			succeeded[d.Source] = true
+			sourceCounts[d.Source]++
+		}
 	}
 
-	if len(collected) == 0 {
+	if len(succeeded) == 0 {
 		return
 	}
-	if err := a.store.SaveScrapedDeals(collected); err != nil {
-		log.Printf("scraper save: %v", err)
+
+	added, updated, removed, err := a.store.SyncScrapedDeals(collected, succeeded)
+	if err != nil {
+		log.Printf("scraper sync: %v", err)
 		return
 	}
 	a.RefreshCatalog()
-	log.Printf("scraper refreshed: %d incoming items, catalog total=%d", len(collected), a.getCatalog().TotalDeals)
+	total := a.getCatalog().TotalDeals
+
+	a.mu.Lock()
+	a.lastScrape = ScrapeStats{
+		LastRunAt:   time.Now().UTC(),
+		Added:       added,
+		Updated:     updated,
+		Removed:     removed,
+		ActiveDeals: total,
+		Sources:     sourceCounts,
+	}
+	a.mu.Unlock()
+
+	log.Printf("scraper sync: +%d new, %d refreshed, -%d expired/removed, active=%d", added, updated, removed, total)
 }
 
 func scrapeWithScrapling(ctx context.Context) ([]ScrapedDeal, error) {
@@ -280,9 +396,8 @@ func scrapeSlickdealsRSS(ctx context.Context, client *http.Client) ([]ScrapedDea
 		asin := extractASIN(body)
 		destURL := buildDealURL(store, asin, title, it.Link)
 
-		id := "sd:" + slugID(it.GUID, title)
 		out = append(out, ScrapedDeal{
-			ID:        id,
+			ID:        "sd:" + slugID(it.GUID, title),
 			Name:      title,
 			Note:      trimNote(plainDesc, price, store),
 			Dept:      inferDept(title + " " + plainDesc),
@@ -295,6 +410,7 @@ func scrapeSlickdealsRSS(ctx context.Context, client *http.Client) ([]ScrapedDea
 			Brand:     detectBrand(title, store),
 			URL:       destURL,
 			ScrapedAt: now,
+			LastSeen:  now,
 		})
 	}
 	return out, nil
@@ -315,6 +431,16 @@ func scrapeDealNewsRSS(ctx context.Context, client *http.Client) ([]ScrapedDeal,
 		title := cleanText(it.Title)
 		if title == "" {
 			continue
+		}
+		var expiresAt *time.Time
+		if it.Expires != "" {
+			if t, err := time.Parse(time.RFC3339, strings.TrimSpace(it.Expires)); err == nil {
+				utc := t.UTC()
+				if utc.Before(now) {
+					continue
+				}
+				expiresAt = &utc
+			}
 		}
 		img := it.Media.URL
 		if img == "" {
@@ -338,9 +464,8 @@ func scrapeDealNewsRSS(ctx context.Context, client *http.Client) ([]ScrapedDeal,
 		asin := extractASIN(it.Description + " " + it.Link)
 		destURL := buildDealURL(store, asin, title, it.Link)
 
-		id := "dn:" + slugID(it.GUID, title)
 		out = append(out, ScrapedDeal{
-			ID:        id,
+			ID:        "dn:" + slugID(it.GUID, title),
 			Name:      title,
 			Note:      trimNote(plainDesc, price, store),
 			Dept:      inferDept(it.Category + " " + title),
@@ -353,6 +478,8 @@ func scrapeDealNewsRSS(ctx context.Context, client *http.Client) ([]ScrapedDeal,
 			Brand:     detectBrand(title, store),
 			URL:       destURL,
 			ScrapedAt: now,
+			LastSeen:  now,
+			ExpiresAt: expiresAt,
 		})
 	}
 	return out, nil
@@ -388,9 +515,8 @@ func scrapeBensBargainsRSS(ctx context.Context, client *http.Client) ([]ScrapedD
 		asin := extractASIN(it.Description)
 		destURL := buildDealURL(store, asin, title, it.Link)
 
-		id := "bb:" + slugID(it.GUID, title)
 		out = append(out, ScrapedDeal{
-			ID:        id,
+			ID:        "bb:" + slugID(it.GUID, title),
 			Name:      title,
 			Note:      trimNote(plainDesc, price, store),
 			Dept:      inferDept(title + " " + plainDesc),
@@ -403,6 +529,7 @@ func scrapeBensBargainsRSS(ctx context.Context, client *http.Client) ([]ScrapedD
 			Brand:     detectBrand(title, store),
 			URL:       destURL,
 			ScrapedAt: now,
+			LastSeen:  now,
 		})
 	}
 	return out, nil
@@ -443,7 +570,6 @@ func extractDiscount(s string) int {
 			return n
 		}
 	}
-	// Fallback: compare first two $prices if $sale < $orig
 	matches := rePrice.FindAllStringSubmatch(s, 3)
 	if len(matches) >= 2 {
 		p1, err1 := strconv.ParseFloat(strings.ReplaceAll(matches[0][1], ",", ""), 64)
@@ -526,7 +652,6 @@ func buildDealURL(store, asin, title, fallback string) string {
 }
 
 func cleanSearchQuery(title string) string {
-	// Strip trailing "$12.34 at Store" or "for $99" noise for cleaner search links
 	q := rePrice.ReplaceAllString(title, "")
 	q = strings.ReplaceAll(q, "free shipping", "")
 	q = strings.ReplaceAll(q, "Free S&H", "")
@@ -595,14 +720,10 @@ func MergeCatalog(base *Catalog, scraped []ScrapedDeal) *Catalog {
 		return base
 	}
 	seen := make(map[string]struct{}, len(base.Deals)+len(scraped))
-	deals := make([]Deal, 0, len(base.Deals)+len(scraped))
+	deals := make([]Deal, 0, len(scraped)+len(base.Deals))
 
-	for _, d := range base.Deals {
-		k := strings.ToLower(strings.TrimSpace(d.Name))
-		seen[k] = struct{}{}
-		deals = append(deals, d)
-	}
-
+	// Live scraped deals take priority; only fall back to static base seed if
+	// live scraped deals are sparse (<50) so expired static deals don't linger.
 	for _, sd := range scraped {
 		k := strings.ToLower(strings.TrimSpace(sd.Name))
 		if _, ok := seen[k]; ok {
@@ -627,13 +748,18 @@ func MergeCatalog(base *Catalog, scraped []ScrapedDeal) *Catalog {
 		})
 	}
 
-	sort.Slice(deals, func(i, j int) bool {
-		if deals[i].IsLive != deals[j].IsLive {
-			// Keep high-discount items first overall, breaking ties with live deals
-			if deals[i].Discount == deals[j].Discount {
-				return deals[i].IsLive
+	if len(deals) < 50 {
+		for _, d := range base.Deals {
+			k := strings.ToLower(strings.TrimSpace(d.Name))
+			if _, ok := seen[k]; ok {
+				continue
 			}
+			seen[k] = struct{}{}
+			deals = append(deals, d)
 		}
+	}
+
+	sort.Slice(deals, func(i, j int) bool {
 		if deals[i].Discount != deals[j].Discount {
 			return deals[i].Discount > deals[j].Discount
 		}
