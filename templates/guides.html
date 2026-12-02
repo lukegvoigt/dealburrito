@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Buying Guides &amp; Smart Shopping Tips — DealBurrito</title>
+<meta name="description" content="Original, plain-English buying guides for home tech, kitchen appliances, luggage, dash cams, power tools, and everyday essentials.">
+<link rel="canonical" href="{{.Canonical}}">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png">
+<meta name="theme-color" content="#151C3B">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DealBurrito">
+<meta property="og:url" content="{{.Canonical}}">
+<meta property="og:title" content="Buying Guides &amp; Smart Shopping Tips — DealBurrito">
+<meta property="og:description" content="Practical buying guides that cut through spec-sheet noise and inflated discounts.">
+<meta property="og:image" content="{{.SiteBase}}/assets/dealburrito-horizontal-tagline.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{{.SiteBase}}/assets/dealburrito-horizontal-tagline.png">
+<script type="application/ld+json">{{json .JSONLD}}</script>
+<style>
+  :root{
+    --ink:#151c3b; --ink2:#3e4359; --ink3:#52576b;
+    --line:#e5dfd3; --bg:#fbf8f2; --card:#fff;
+    --accent:#c83714; --amber:#fbb03b; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+  a{color:inherit}
+  .wrap{max-width:1180px;margin:0 auto;padding:0 18px;width:100%}
+  .nav{background:#101632;border-bottom:1px solid rgba(255,255,255,.08)}
+  .nav-in{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 18px;max-width:1180px;margin:0 auto}
+  .logo img{display:block;height:46px;width:auto}
+  .nav-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .nav-btn{
+    display:inline-flex;align-items:center;background:rgba(255,255,255,.1);
+    border:1px solid rgba(255,255,255,.18);color:#fff;font-size:13px;font-weight:600;
+    padding:7px 13px;border-radius:999px;text-decoration:none;white-space:nowrap;
+  }
+  .nav-btn:hover{background:rgba(255,255,255,.2)}
+
+  .hero{background:linear-gradient(160deg,#151c3b 0%,#232c52 100%);color:#fff;padding:34px 0 30px}
+  .hero .eyebrow{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--amber);margin:0 0 8px}
+  .hero h1{margin:0 0 10px;font-size:clamp(28px,4vw,40px);line-height:1.15}
+  .hero p{margin:0;max-width:66ch;color:#dbe0f2;font-size:16.5px}
+
+  .guides-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:18px;padding:28px 0 46px}
+  .guide-card{
+    display:flex;flex-direction:column;gap:10px;padding:20px;background:var(--card);
+    border:1px solid var(--line);border-radius:var(--radius);text-decoration:none;transition:.16s;
+  }
+  .guide-card:hover{border-color:var(--ink);transform:translateY(-2px);box-shadow:0 10px 24px rgba(21,28,59,.08)}
+  .meta{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3)}
+  .guide-card h2{margin:0;font-size:19px;line-height:1.28}
+  .guide-card p{margin:0;font-size:14.5px;color:var(--ink2)}
+  .read-more{margin-top:auto;padding-top:6px;font-size:14px;font-weight:700;color:var(--accent)}
+
+  footer{border-top:1px solid var(--line);background:#fff;padding:24px 0 36px;font-size:13px;color:var(--ink3);line-height:1.6}
+  .foot-links{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:12px;font-weight:600;color:var(--ink)}
+  .foot-links a{text-decoration:none}
+  .foot-links a:hover{color:var(--accent);text-decoration:underline}
+  footer p{margin:0 0 8px;max-width:84ch}
+</style>
+</head>
+<body>
+<nav class="nav" aria-label="Primary">
+  <div class="nav-in">
+    <a class="logo" href="/"><img src="/assets/dealburrito-horizontal-tagline-darkbg.svg" alt="DealBurrito"></a>
+    <div class="nav-links">
+      <a class="nav-btn" href="/">Curated Picks</a>
+      <a class="nav-btn" href="/following">My Feed</a>
+      <a class="nav-btn" href="/about">About</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Original Editorial Guides</p>
+    <h1>Buying Guides &amp; Smart Shopping Tips</h1>
+    <p>Plain-English breakdowns of the specs, durability trade-offs, and hidden gotchas worth checking before you buy—written to be useful even if you never click an affiliate link.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="guides-grid">
+    {{range .Guides}}
+      <a class="guide-card" href="/guides/{{.Slug}}">
+        <div class="meta">
+          <span>{{.CategoryName}}</span>
+          <span>{{.ReadTime}} &middot; {{.UpdatedLabel}}</span>
+        </div>
+        <h2>{{.Title}}</h2>
+        <p>{{.Summary}}</p>
+        <span class="read-more">Read full guide &rarr;</span>
+      </a>
+    {{end}}
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-links">
+      <a href="/">Home</a>
+      <a href="/guides">Buying Guides</a>
+      <a href="/about">About</a>
+      <a href="/disclosure">Affiliate Disclosure</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Use</a>
+      <a href="/contact">Contact</a>
+    </div>
+    <p><strong>Affiliate disclosure:</strong> As an Amazon Associate I earn from qualifying purchases. Prices and availability on Amazon.com can change at any time.</p>
+  </div>
+</footer>
+</body>
+</html>

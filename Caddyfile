@@ -1,4 +1,8 @@
-dealburrito.com, www.dealburrito.com {
+www.dealburrito.com {
+	redir https://dealburrito.com{uri} permanent
+}
+
+dealburrito.com {
 	encode gzip zstd
 	reverse_proxy 127.0.0.1:8080
 }

@@ -3,47 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <title>{{if eq .Mode "signup"}}Create Account{{else}}Sign In{{end}} — DealBurrito</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-180.png">
 <meta name="theme-color" content="#151C3B">
 <style>
-  :root{--ink:#151c3b;--ink2:#4a4f66;--line:#e8e2d7;--bg:#fbf8f2;--accent:#f04a23;--amber:#fbb03b}
+  :root{--ink:#151c3b;--ink2:#3e4359;--ink3:#52576b;--line:#e5dfd3;--bg:#fbf8f2;--accent:#c83714;--accent-hover:#a82c0e;--amber:#fbb03b}
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column}
   .nav{background:#101632;padding:12px 18px}
   .nav-in{max-width:1180px;margin:0 auto;display:flex;align-items:center;justify-content:space-between}
   .nav img{height:38px;display:block}
-  .back{color:#cdd3e8;text-decoration:none;font-size:14px;font-weight:600}
+  .back{color:#dbe0f2;text-decoration:none;font-size:14px;font-weight:600}
   .back:hover{color:#fff}
   .main{flex:1;display:flex;align-items:center;justify-content:center;padding:32px 18px}
   .card{width:100%;max-width:420px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:0 16px 40px rgba(21,28,59,.08)}
   h1{margin:0 0 6px;font-size:24px}
   .sub{margin:0 0 20px;color:var(--ink2);font-size:14.5px}
-  .err{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;padding:10px 12px;border-radius:10px;font-size:13.5px;margin-bottom:14px}
+  .err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;padding:10px 12px;border-radius:10px;font-size:13.5px;margin-bottom:14px}
   .field{margin-bottom:14px}
   label{display:block;font-size:13px;font-weight:700;color:var(--ink2);margin-bottom:5px}
   input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-family:inherit}
   input:focus{outline:none;border-color:var(--ink)}
   button{width:100%;padding:12px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
-  button:hover{background:#d83f1a}
+  button:hover{background:var(--accent-hover)}
   .alt{text-align:center;margin:16px 0 0;font-size:14px;color:var(--ink2)}
   .alt a{color:var(--accent);font-weight:700;text-decoration:none}
+  .legal{text-align:center;margin:14px 0 0;font-size:12.5px;color:var(--ink3)}
+  .legal a{color:var(--ink2);text-decoration:underline}
 </style>
 </head>
 <body>
-<nav class="nav">
+<nav class="nav" aria-label="Primary">
   <div class="nav-in">
     <a href="/"><img src="/assets/dealburrito-horizontal-tagline-darkbg.svg" alt="DealBurrito"></a>
-    <a class="back" href="/">&larr; Back to deals</a>
+    <a class="back" href="/">&larr; Back to picks</a>
   </div>
 </nav>
 <main class="main">
   <div class="card">
     {{if eq .Mode "signup"}}
       <h1>Create your account</h1>
-      <p class="sub">Follow brands, categories, and save your favorite Cyber Monday deals.</p>
+      <p class="sub">Follow brands, categories, and bookmark your favorite DealBurrito picks.</p>
       {{if .Error}}<div class="err">{{.Error}}</div>{{end}}
       <form method="post" action="/signup">
         <input type="hidden" name="next" value="{{.Next}}">
@@ -53,9 +56,10 @@
         <button type="submit">Create account</button>
       </form>
       <p class="alt">Already have an account? <a href="/login?next={{.Next}}">Sign in</a></p>
+      <p class="legal">By creating an account, you agree to our <a href="/terms">Terms of Use</a> and <a href="/privacy">Privacy Policy</a>.</p>
     {{else}}
       <h1>Welcome back</h1>
-      <p class="sub">Sign in to view your followed brands, categories, and saved deals.</p>
+      <p class="sub">Sign in to view your followed brands, categories, and saved picks.</p>
       {{if .Error}}<div class="err">{{.Error}}</div>{{end}}
       <form method="post" action="/login">
         <input type="hidden" name="next" value="{{.Next}}">
@@ -64,6 +68,7 @@
         <button type="submit">Sign in</button>
       </form>
       <p class="alt">New to DealBurrito? <a href="/signup?next={{.Next}}">Create an account</a></p>
+      <p class="legal"><a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Use</a></p>
     {{end}}
   </div>
 </main>
