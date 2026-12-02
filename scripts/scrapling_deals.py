@@ -93,7 +93,7 @@ def scrape_woot() -> list[dict]:
 
 def main() -> int:
     deals: list[dict] = []
-    for fn in (scrape_smartvaluechoice, scrape_woot):
+    for fn in (scrape_smartvaluechoice,):
         try:
             deals.extend(fn())
         except Exception as exc:

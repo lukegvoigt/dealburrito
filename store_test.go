@@ -78,27 +78,28 @@ func TestSyncScrapedDealsExpiration(t *testing.T) {
 	future := time.Now().UTC().Add(4 * time.Hour)
 
 	in := []ScrapedDeal{
-		{ID: "dn:expired", Name: "Expired", Source: "DealNews", ExpiresAt: &past},
-		{ID: "dn:active", Name: "Active DN", Source: "DealNews", ExpiresAt: &future},
-		{ID: "woot:1", Name: "Woot Deal", Source: "Woot"},
+		{ID: "dn:expired", Name: "Expired", Store: "Amazon", Source: "DealNews", URL: "https://www.amazon.com/dp/B000000001?tag=southgageek-20", ExpiresAt: &past},
+		{ID: "dn:active", Name: "Active DN", Store: "Amazon", Source: "DealNews", URL: "https://www.amazon.com/dp/B000000002?tag=southgageek-20", ExpiresAt: &future},
+		{ID: "svch:1", Name: "SVCH Deal", Store: "Amazon", Source: "SmartValueChoice", URL: "https://www.amazon.com/dp/B000000003?tag=southgageek-20"},
+		{ID: "bb:nonamz", Name: "Best Buy Deal", Store: "Best Buy", Source: "Ben's Bargains", URL: "https://www.bestbuy.com/"},
 	}
-	added, _, _, err := s.SyncScrapedDeals(in, map[string]bool{"DealNews": true, "Woot": true})
+	added, _, _, err := s.SyncScrapedDeals(in, map[string]bool{"DealNews": true, "SmartValueChoice": true})
 	if err != nil || added != 2 {
-		t.Fatalf("expected 2 added (1 expired skipped), got added=%d err=%v", added, err)
+		t.Fatalf("expected 2 added (1 expired + 1 non-amazon skipped), got added=%d err=%v", added, err)
 	}
 
-	// Miss 1 for Woot (grace = 1)
+	// Miss 1 for SmartValueChoice (grace = 1)
 	_, _, rem1, err := s.SyncScrapedDeals([]ScrapedDeal{
-		{ID: "dn:active", Name: "Active DN", Source: "DealNews", ExpiresAt: &future},
-	}, map[string]bool{"DealNews": true, "Woot": true})
+		{ID: "dn:active", Name: "Active DN", Store: "Amazon", Source: "DealNews", URL: "https://www.amazon.com/dp/B000000002?tag=southgageek-20", ExpiresAt: &future},
+	}, map[string]bool{"DealNews": true, "SmartValueChoice": true})
 	if err != nil || rem1 != 0 {
 		t.Fatalf("expected 0 removed on 1st miss, got %d err=%v", rem1, err)
 	}
 
-	// Miss 2 for Woot -> pruned!
+	// Miss 2 for SmartValueChoice -> pruned!
 	_, _, rem2, err := s.SyncScrapedDeals([]ScrapedDeal{
-		{ID: "dn:active", Name: "Active DN", Source: "DealNews", ExpiresAt: &future},
-	}, map[string]bool{"DealNews": true, "Woot": true})
+		{ID: "dn:active", Name: "Active DN", Store: "Amazon", Source: "DealNews", URL: "https://www.amazon.com/dp/B000000002?tag=southgageek-20", ExpiresAt: &future},
+	}, map[string]bool{"DealNews": true, "SmartValueChoice": true})
 	if err != nil || rem2 != 1 {
 		t.Fatalf("expected 1 removed on 2nd miss, got %d err=%v", rem2, err)
 	}

@@ -119,6 +119,9 @@ func (s *Store) SyncScrapedDeals(incoming []ScrapedDeal, succeededSources map[st
 
 	incomingByID := make(map[string]ScrapedDeal, len(incoming))
 	for _, d := range incoming {
+		if !isAmazonAffiliateDeal(d) {
+			continue
+		}
 		if d.ExpiresAt != nil && d.ExpiresAt.Before(now) {
 			continue
 		}
@@ -147,6 +150,11 @@ func (s *Store) SyncScrapedDeals(incoming []ScrapedDeal, succeededSources map[st
 		_ = b.ForEach(func(k, v []byte) error {
 			var existing ScrapedDeal
 			if err := json.Unmarshal(v, &existing); err != nil {
+				toDelete = append(toDelete, append([]byte(nil), k...))
+				return nil
+			}
+			// 0. Enforce Amazon-only affiliate deals
+			if !isAmazonAffiliateDeal(existing) {
 				toDelete = append(toDelete, append([]byte(nil), k...))
 				return nil
 			}
@@ -228,6 +236,9 @@ func (s *Store) LoadScrapedDeals() ([]ScrapedDeal, error) {
 		return b.ForEach(func(_, v []byte) error {
 			var d ScrapedDeal
 			if err := json.Unmarshal(v, &d); err == nil {
+				if !isAmazonAffiliateDeal(d) {
+					return nil
+				}
 				if d.ExpiresAt != nil && d.ExpiresAt.Before(now) {
 					return nil
 				}
@@ -388,13 +399,13 @@ func scrapeSlickdealsRSS(ctx context.Context, client *http.Client) ([]ScrapedDea
 		img := extractImg(body)
 		plainDesc := cleanText(reHTMLTag.ReplaceAllString(it.Description, " "))
 		store := detectStore(title + " " + plainDesc)
-		if store == "" {
-			store = "Featured Deal"
+		if !strings.EqualFold(store, "Amazon") {
+			continue
 		}
 		pct := extractDiscount(title + " " + plainDesc)
 		price := extractFirstPrice(title + " " + plainDesc)
 		asin := extractASIN(body)
-		destURL := buildDealURL(store, asin, title, it.Link)
+		destURL := buildDealURL("Amazon", asin, title, "")
 
 		out = append(out, ScrapedDeal{
 			ID:        "sd:" + slugID(it.GUID, title),
@@ -451,8 +462,8 @@ func scrapeDealNewsRSS(ctx context.Context, client *http.Client) ([]ScrapedDeal,
 		if store == "" {
 			store = detectStore(title + " " + plainDesc)
 		}
-		if store == "" {
-			store = "DealNews"
+		if !strings.EqualFold(store, "Amazon") {
+			continue
 		}
 		price := ""
 		if it.Price != "" {
@@ -462,7 +473,7 @@ func scrapeDealNewsRSS(ctx context.Context, client *http.Client) ([]ScrapedDeal,
 		}
 		pct := extractDiscount(title + " " + plainDesc)
 		asin := extractASIN(it.Description + " " + it.Link)
-		destURL := buildDealURL(store, asin, title, it.Link)
+		destURL := buildDealURL("Amazon", asin, title, "")
 
 		out = append(out, ScrapedDeal{
 			ID:        "dn:" + slugID(it.GUID, title),
@@ -507,13 +518,13 @@ func scrapeBensBargainsRSS(ctx context.Context, client *http.Client) ([]ScrapedD
 		}
 		plainDesc := cleanText(reHTMLTag.ReplaceAllString(it.Description, " "))
 		store := detectStore(title + " " + plainDesc)
-		if store == "" {
-			store = "Featured Deal"
+		if !strings.EqualFold(store, "Amazon") {
+			continue
 		}
 		price := extractFirstPrice(title)
 		pct := extractDiscount(title + " " + plainDesc)
 		asin := extractASIN(it.Description)
-		destURL := buildDealURL(store, asin, title, it.Link)
+		destURL := buildDealURL("Amazon", asin, title, "")
 
 		out = append(out, ScrapedDeal{
 			ID:        "bb:" + slugID(it.GUID, title),
@@ -702,6 +713,12 @@ func inferDept(s string) string {
 	default:
 		return "home"
 	}
+}
+
+func isAmazonAffiliateDeal(d ScrapedDeal) bool {
+	return strings.EqualFold(d.Store, "Amazon") &&
+		strings.Contains(d.URL, "amazon.com/") &&
+		strings.Contains(d.URL, "tag="+AffiliateTag)
 }
 
 func slugID(guid, title string) string {
